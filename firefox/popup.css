@@ -1,0 +1,19 @@
+:root { color-scheme: light dark; --bad: #b00020; --warn-bg: #fff3cd; --warn-fg: #664d03; }
+@media (prefers-color-scheme: dark) { :root { --bad: #ff6b81; --warn-bg: #3d3200; --warn-fg: #ffe08a; } }
+
+body { font: 13px system-ui, sans-serif; width: 640px; margin: 10px; }
+header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+.switch { font-weight: 600; font-size: 15px; display: flex; gap: 6px; align-items: center; }
+.switch input { width: 18px; height: 18px; }
+.filter { display: flex; gap: 8px; align-items: center; }
+.filter input[type="text"] { flex: 1; }
+input[type="text"], select { padding: 3px 5px; font: inherit; min-width: 0; }
+.row { display: grid; grid-template-columns: 20px 1.2fr 1.6fr 80px 1.2fr 26px; gap: 4px; margin: 4px 0; align-items: center; }
+.bad, .row.bad input[type="text"] { outline: 1px solid var(--bad); }
+.error { color: var(--bad); }
+.warn { background: var(--warn-bg); color: var(--warn-fg); padding: 6px 8px; border-radius: 4px; margin-bottom: 8px; }
+.muted { opacity: 0.7; }
+.small { font-size: 11px; }
+code { font-size: 11px; }
+#add { margin-top: 4px; }
+#errors, #status { margin-top: 6px; }

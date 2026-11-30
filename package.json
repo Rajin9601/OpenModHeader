@@ -1,0 +1,7 @@
+{
+  "name": "openmodheader",
+  "private": true,
+  "type": "module",
+  "description": "Only for `npm test` / node --test. No dependencies.",
+  "scripts": { "test": "node --test tests/*.test.js" }
+}

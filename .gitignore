@@ -1,0 +1,23 @@
+# OS / editor
+.DS_Store
+.vscode/
+.idea/
+*.swp
+
+# Node
+node_modules/
+
+# Python
+__pycache__/
+
+# Packaged / signed builds (web-ext, Chrome pack)
+web-ext-artifacts/
+.web-ext-config.*
+*.zip
+*.xpi
+*.crx
+*.pem
+
+# Local secrets (AMO signing keys etc.)
+.env
+.env.*
