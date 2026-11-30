@@ -1,6 +1,8 @@
 // OpenModHeader popup. It only edits the state in storage.local.
 // The background turns the saved state into DNR rules.
 import { defaultState, newHeader, validateState, OPERATIONS } from "./rules.js";
+// Written by scripts/build.sh (a plain ES module, so no fetch is needed).
+import buildInfo from "./build-info.js";
 
 const api = globalThis.browser ?? globalThis.chrome;
 const ALL_URLS = { origins: ["<all_urls>"] };
@@ -90,6 +92,15 @@ $("grant").addEventListener("click", () => { requestHostAccess(); });
 $("urlFilter").addEventListener("input", (ev) => { state.urlFilter = ev.target.value; save(); });
 $("regex").addEventListener("change", (ev) => { state.regex = ev.target.checked; save(); });
 $("add").addEventListener("click", () => { state.headers.push(newHeader()); renderRows(); save(); });
+
+// Text only: "v0.2.0 · a1b2c3d" for a CI build, "v0.2.0 · local build" otherwise.
+// This is what the package claims about itself, not a proof.
+function showBuildInfo(info) {
+  const ci = info.run_url && info.commit;
+  $("build").textContent = `v${info.version} · ${ci ? info.commit.slice(0, 7) : "local build"}`;
+  $("build").title = [info.tag, info.commit, info.built_at].filter(Boolean).join(" ");
+}
+showBuildInfo(buildInfo);
 
 api.storage.onChanged.addListener((changes, area) => {
   if (area === "local" && changes.status) showStatus(changes.status.newValue);

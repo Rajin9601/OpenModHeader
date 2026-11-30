@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   buildRules, validateState, validateHeaderName, validateFilter, defaultState, RESOURCE_TYPES,
-} from "../common/rules.js";
+} from "../src/rules.js";
 
 const RT = RESOURCE_TYPES.chrome;
 const st = (over = {}) => ({ ...defaultState(), enabled: true, ...over });

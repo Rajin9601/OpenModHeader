@@ -1,0 +1,225 @@
+name: Release
+
+# Runs only when a v* tag is pushed. Tag creation is limited to the owner by a
+# tag ruleset, and the publish jobs wait for approval in the "store-publish"
+# environment (see docs/RELEASING.md).
+on:
+  push:
+    tags: ["v*"]
+
+permissions: {}
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build, test, attest
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write # Sigstore signing certificate for the attestation
+      attestations: write # store the attestation
+      artifact-metadata: write # artifact storage record (actions/attest v4)
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # need origin/main for the ancestry check
+      - name: Tag must point to a commit on main
+        run: |
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::tagged commit $GITHUB_SHA is not on main"
+            exit 1
+          fi
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: Manifest versions must equal the tag
+        env:
+          TAG: ${{ github.ref_name }}
+        run: scripts/check-version.sh "$TAG"
+      # The build and the tests need no npm packages, so no npm ci here.
+      - run: npm test
+      - name: Package (zips + SHA256SUMS)
+        run: scripts/package.sh all
+      - name: Attest build provenance
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: dist/openmodheader-*.zip
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: |
+            dist/openmodheader-*.zip
+            dist/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 30
+
+  github-release:
+    name: GitHub Release
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # create the release
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: dist
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          cd dist
+          sha256sum -c SHA256SUMS
+          gh release create "$TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            --verify-tag \
+            --title "$TAG" \
+            --generate-notes \
+            openmodheader-*.zip SHA256SUMS
+
+  publish-chrome:
+    name: Publish to Chrome Web Store
+    needs: [build, github-release]
+    # The API cannot create a new item. Until the first version is uploaded by
+    # hand and the repository variable CWS_EXTENSION_ID is set, skip this job.
+    if: vars.CWS_EXTENSION_ID != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: store-publish
+    permissions:
+      contents: read # sparse checkout of the upload script
+      id-token: write # Workload Identity Federation to Google Cloud
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/cws-publish.sh
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: dist
+      - name: Check zip hash
+        run: cd dist && sha256sum -c SHA256SUMS
+      # Keyless auth: GitHub OIDC -> Workload Identity Federation -> service
+      # account -> 15-minute access token with only the chromewebstore scope.
+      # No long-lived Google credential exists (see docs/RELEASING.md 1.3).
+      - name: Check Google auth variables
+        env:
+          WIF_PROVIDER: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          WIF_SERVICE_ACCOUNT: ${{ vars.GCP_SERVICE_ACCOUNT }}
+          CWS_PUBLISHER_ID: ${{ vars.CWS_PUBLISHER_ID }}
+        run: |
+          missing=""
+          [ -n "$WIF_PROVIDER" ] || missing="$missing GCP_WORKLOAD_IDENTITY_PROVIDER"
+          [ -n "$WIF_SERVICE_ACCOUNT" ] || missing="$missing GCP_SERVICE_ACCOUNT"
+          [ -n "$CWS_PUBLISHER_ID" ] || missing="$missing CWS_PUBLISHER_ID"
+          if [ -n "$missing" ]; then
+            echo "::error::repository variables not set:$missing (docs/RELEASING.md 2.3)"
+            exit 1
+          fi
+      - name: Google auth (Workload Identity Federation)
+        id: gcp
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/chromewebstore
+          access_token_lifetime: 900s
+          create_credentials_file: false
+          export_environment_variables: false
+      - name: Upload and submit for review
+        env:
+          TAG: ${{ github.ref_name }}
+          CWS_PUBLISHER_ID: ${{ vars.CWS_PUBLISHER_ID }}
+          CWS_EXTENSION_ID: ${{ vars.CWS_EXTENSION_ID }}
+          CWS_ACCESS_TOKEN: ${{ steps.gcp.outputs.access_token }}
+        run: |
+          version="${TAG#v}"
+          scripts/cws-publish.sh "dist/openmodheader-chrome-${version}.zip" "$version"
+
+  publish-firefox:
+    name: Publish to addons.mozilla.org (listed)
+    needs: [build, github-release]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: store-publish
+    permissions:
+      contents: read # sparse checkout of the lockfile and AMO metadata
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            package.json
+            package-lock.json
+            .npmrc
+            .node-version
+            platforms/firefox/amo-metadata.json
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: Install web-ext from the lockfile (no install scripts)
+        run: npm ci --ignore-scripts
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: dist
+      - name: Unpack the release zip
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          (cd dist && sha256sum -c SHA256SUMS)
+          unzip -q "dist/openmodheader-firefox-${TAG#v}.zip" -d "$RUNNER_TEMP/firefox"
+      # Per-version release notes on AMO: tag, full commit, workflow run, and
+      # GitHub release. Listing text stays in platforms/firefox/amo-metadata.json.
+      # Values come from build-info.json in the package and from the default
+      # GITHUB_* environment variables (no expressions in the script).
+      - name: Write AMO metadata with release notes
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          info="$RUNNER_TEMP/firefox/build-info.json"
+          commit=$(jq -r .commit "$info")
+          run_url=$(jq -r .run_url "$info")
+          if [ "$commit" != "$GITHUB_SHA" ]; then
+            echo "::error::build-info commit $commit is not $GITHUB_SHA"
+            exit 1
+          fi
+          jq \
+            --arg tag "$TAG" \
+            --arg commit "$commit" \
+            --arg run_url "$run_url" \
+            --arg release_url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$TAG" \
+            '.version.release_notes = {"en-US": ("Release \($tag)\n\nCommit: \($commit)\nBuilt by: \($run_url)\nGitHub release (zips, SHA256SUMS, build provenance): \($release_url)")}' \
+            platforms/firefox/amo-metadata.json > "$RUNNER_TEMP/amo-metadata.json"
+          jq -r '.version.release_notes["en-US"]' "$RUNNER_TEMP/amo-metadata.json"
+      # web-ext zips --source-dir again before upload; the files are the
+      # same as in the release zip (web-ext skips only hidden files and
+      # *.zip/*.xpi, and the release zip has none).
+      # --approval-timeout 0: do not wait for review; listed versions are
+      # signed and published by AMO after review.
+      - name: Submit to AMO
+        env:
+          WEB_EXT_API_KEY: ${{ secrets.AMO_JWT_ISSUER }}
+          WEB_EXT_API_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+        run: |
+          npx --no-install web-ext sign \
+            --no-config-discovery \
+            --no-input \
+            --channel listed \
+            --source-dir "$RUNNER_TEMP/firefox" \
+            --artifacts-dir "$RUNNER_TEMP/web-ext-artifacts" \
+            --amo-metadata "$RUNNER_TEMP/amo-metadata.json" \
+            --approval-timeout 0

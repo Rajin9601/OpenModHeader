@@ -2,7 +2,7 @@
 """Write plain PNG icons (green square with a white "H") using only the stdlib."""
 import os, struct, zlib
 
-OUT = os.path.join(os.path.dirname(__file__), "..", "common", "icons")
+OUT = os.path.join(os.path.dirname(__file__), "..", "src", "icons")
 BG, FG = (46, 125, 50, 255), (255, 255, 255, 255)
 
 def pixel(x, y, n):

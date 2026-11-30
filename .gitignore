@@ -7,11 +7,15 @@
 # Node
 node_modules/
 
+# Build output (scripts/build.sh, scripts/package.sh)
+dist/
+
 # Python
 __pycache__/
 
 # Packaged / signed builds (web-ext, Chrome pack)
 web-ext-artifacts/
+.amo-upload-uuid
 .web-ext-config.*
 *.zip
 *.xpi

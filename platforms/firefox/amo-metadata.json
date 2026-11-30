@@ -1,0 +1,17 @@
+{
+  "summary": {
+    "en-US": "Set or remove HTTP request headers with declarativeNetRequest. No network code, no tracking, open source."
+  },
+  "description": {
+    "en-US": "OpenModHeader sets or removes HTTP request headers, for example for testing APIs or staging sites.\n\n- Headers are changed by the browser through declarativeNetRequest rules. The extension never sees your requests, URLs, or page content.\n- The extension has no network code and collects no data.\n- Plain HTML/CSS/JS, no bundler, no minifier. Source code and build provenance: https://github.com/Rajin9601/OpenModHeader"
+  },
+  "categories": ["web-development"],
+  "homepage": {
+    "en-US": "https://github.com/Rajin9601/OpenModHeader"
+  },
+  "requires_payment": false,
+  "version": {
+    "license": "MIT",
+    "approval_notes": "The code is not minified, bundled, or transpiled. The package is src/ plus platforms/firefox/manifest.json plus a generated build-info.json/build-info.js (data only), made by scripts/build.sh. Source: https://github.com/Rajin9601/OpenModHeader (the release zip for this version is attached to the GitHub release with a build provenance attestation)."
+  }
+}

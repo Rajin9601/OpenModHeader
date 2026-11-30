@@ -15,51 +15,67 @@ How it is safe:
 - Headers are changed by the browser through `declarativeNetRequest` (DNR)
   rules. The extension gives the browser a rule list. It never sees the
   requests, URLs, or bodies. It does not use `webRequest`.
-- Plain HTML/CSS/JS. No dependencies, no bundler, no build step.
-- No auto-update (see below).
+- Plain HTML/CSS/JS. No runtime dependencies, no bundler, no minifier. The
+  build only copies files (see "Build from source").
+- Store packages are built and published only by GitHub Actions, with a build
+  provenance attestation (see "Verify a store build").
+- No data collection. See [PRIVACY.md](PRIVACY.md).
+
+## Install from a store
+
+- Chrome Web Store: _link added after the first review_
+- Firefox (addons.mozilla.org): _link added after the first review_
 
 ## Files
 
 ```
-common/            canonical shared code (edit here, then run scripts/sync.sh)
-  rules.js         pure rule building + validation (no browser API)
-  background.js    reads storage, writes DNR dynamic rules, sets badge
+src/                 the only copy of the extension code
+  rules.js           pure rule building + validation (no browser API)
+  background.js      reads storage, writes DNR dynamic rules, sets badge
   popup.html/.js/.css
-  icons/           PNGs made by scripts/make-icons.py (stdlib only)
-chrome/            loadable Chrome MV3 extension (manifest + synced copies)
-firefox/           loadable Firefox MV3 extension (manifest + synced copies)
-scripts/sync.sh    copies common/* into chrome/ and firefox/
-tests/             node --test tests for rules.js
+  icons/             PNGs made by scripts/make-icons.py (stdlib only)
+platforms/
+  chrome/manifest.json
+  firefox/manifest.json
+  firefox/amo-metadata.json   AMO listing data used by the release workflow
+scripts/
+  build.sh           dist/<target>/ = src/* + platform manifest + build-info
+  package.sh         build + deterministic zip + SHA256SUMS
+  check-version.sh   both manifests have the same version (= tag)
+  cws-publish.sh     Chrome Web Store API upload + submit (release workflow)
+tests/               node --test tests for rules.js
+.github/workflows/   ci.yml (PRs, main), release.yml (v* tags)
+docs/RELEASING.md    maintainer runbook
 ```
 
-Only `manifest.json` is different between `chrome/` and `firefox/`.
+Only `manifest.json` is different between the Chrome and Firefox builds.
 
-## Install
+## Build from source
 
-### Chrome / Edge / Brave
+Needs bash, `zip`, and Node.js (see `.node-version`). The build needs no npm
+packages.
 
-1. Open `chrome://extensions`.
-2. Turn on **Developer mode**.
-3. Click **Load unpacked** and select the `chrome/` directory.
+```sh
+scripts/build.sh chrome     # -> dist/chrome/
+scripts/build.sh firefox    # -> dist/firefox/
+scripts/package.sh all      # -> dist/openmodheader-<target>-<version>.zip + dist/SHA256SUMS
+```
 
-### Firefox (140 or later)
+### Chrome / Edge / Brave (unpacked)
 
-Temporary (removed when Firefox closes):
+1. Run `scripts/build.sh chrome`.
+2. Open `chrome://extensions` and turn on **Developer mode**.
+3. Click **Load unpacked** and select the `dist/chrome` directory.
 
-1. Open `about:debugging#/runtime/this-firefox`.
-2. Click **Load Temporary Add-on...** and select `firefox/manifest.json`.
+### Firefox 140 or later (temporary)
 
-Permanent install needs a signed add-on. Release Firefox does not install
-unsigned add-ons. You have two options:
+1. Run `scripts/build.sh firefox`.
+2. Open `about:debugging#/runtime/this-firefox`.
+3. Click **Load Temporary Add-on...** and select `dist/firefox/manifest.json`.
 
-- Sign it yourself on addons.mozilla.org as an **unlisted (self-distributed)**
-  add-on, for example `npx web-ext sign --channel=unlisted --source-dir firefox`
-  with your AMO API keys. Mozilla signs the file but does not list it. You
-  install the signed `.xpi` from disk.
-- Use Firefox **ESR**, **Developer Edition**, **Nightly**, or an unbranded
-  build, and set `xpinstall.signatures.required` to `false` in
-  `about:config`. Then install a zip of `firefox/` as an `.xpi`. This pref has
-  no effect in normal release Firefox.
+Firefox removes a temporary add-on when it closes. For a permanent install,
+use the addons.mozilla.org version. Release Firefox does not install unsigned
+add-ons.
 
 **Host permission in Firefox:** Firefox treats MV3 host permissions as
 optional, and the user can remove them. If the extension does not have
@@ -114,26 +130,29 @@ backreferences do not work. The background checks every regex with
 
 ## How to audit
 
-Read `common/rules.js`, `common/background.js`, `common/popup.js`, and the two
-`manifest.json` files. That is all the code.
+Read `src/rules.js`, `src/background.js`, `src/popup.js`, and the two
+`platforms/*/manifest.json` files. That is all the code. `scripts/build.sh`
+only copies these files and adds `build-info.json` / `build-info.js`
+(version, tag, commit, CI run URL, build time; data only).
 
-Check for network APIs and external URLs (should print nothing):
+Check for network APIs and external URLs (should print nothing; CI runs the
+same check):
 
 ```sh
-grep -rnE "fetch\(|XMLHttpRequest|WebSocket|sendBeacon|EventSource|importScripts|https?://" chrome firefox common
+grep -rnE "fetch\(|XMLHttpRequest|WebSocket|sendBeacon|EventSource|importScripts|https?://" src
 ```
 
 Check for dynamic code and DOM injection (should print nothing):
 
 ```sh
-grep -rnE "eval\(|new Function|innerHTML|webRequest" chrome firefox common
+grep -rnE "eval\(|new Function|innerHTML|webRequest" src
 ```
 
-Check that the two directories have the same code as `common/`:
+Check that a build is only `src/` + one manifest + build info:
 
 ```sh
-./scripts/sync.sh && diff -r common chrome; diff -r common firefox
-# Only "Only in ...: manifest.json" lines are expected.
+scripts/build.sh chrome && diff -r src dist/chrome
+# Expected: "Only in dist/chrome: build-info.js", "build-info.json", "manifest.json".
 ```
 
 Permissions (same in both manifests):
@@ -147,11 +166,100 @@ Permissions (same in both manifests):
 There is no `tabs`, `scripting`, `cookies`, `history`, `webRequest`, or
 content script.
 
-Run the tests (Node 20+ built-in runner, no install):
+Run the tests (Node built-in runner, no install):
 
 ```sh
 node --test tests/*.test.js
 ```
+
+## Verify a store build
+
+Every store package is built by `.github/workflows/release.yml` from a `v*`
+tag on `main`. The same job attaches the zips and `SHA256SUMS` to the GitHub
+release and creates a signed build provenance attestation for each zip. The
+publish jobs upload exactly these zips (Firefox: `web-ext sign` zips the
+unpacked release zip again, with the same files).
+
+### 1. Check the release zip came from this repository's workflow
+
+```sh
+gh release download v0.2.0 --repo Rajin9601/OpenModHeader
+sha256sum -c SHA256SUMS            # macOS: shasum -a 256 -c SHA256SUMS
+gh attestation verify openmodheader-chrome-0.2.0.zip --repo Rajin9601/OpenModHeader
+gh attestation verify openmodheader-firefox-0.2.0.zip --repo Rajin9601/OpenModHeader
+```
+
+The attestation names the workflow file, the tag, and the commit that built
+the zip.
+
+### 2. Rebuild it yourself (optional)
+
+`build-info.json` in the zip has the values that went into the build. Set
+them and package the same commit; the sha256 must match `SHA256SUMS`:
+
+```sh
+unzip -p openmodheader-chrome-0.2.0.zip build-info.json
+git checkout <commit>
+SOURCE_DATE_EPOCH=$(git log -1 --format=%ct) \
+GITHUB_SHA=<commit> GITHUB_REF_TYPE=tag GITHUB_REF_NAME=v0.2.0 \
+GITHUB_SERVER_URL=https://github.com GITHUB_REPOSITORY=Rajin9601/OpenModHeader \
+GITHUB_RUN_ID=<number at the end of run_url> \
+scripts/package.sh all
+```
+
+The zip is sorted, has fixed times and modes, and no extra attributes. The
+same bytes came out on macOS and on Ubuntu 24.04. If your `zip` gives other
+bytes, compare the unpacked files instead.
+
+### 3. Compare the store package with the release zip
+
+Download the package that the store serves:
+
+- Chrome Web Store (`<id>` = the 32-letter ID in the store URL). This
+  download URL is the one Chrome uses for updates. Google does not document
+  it for manual use, so it can change:
+
+  ```sh
+  curl -L -o store.crx "https://clients2.google.com/service/update2/crx?response=redirect&prodversion=140.0&acceptformat=crx2,crx3&x=id%3D<id>%26uc"
+  ```
+
+  Or install the extension and use its folder in the Chrome profile
+  (`Extensions/<id>/<version>_0/`).
+- addons.mozilla.org (documented API):
+
+  ```sh
+  curl -s "https://addons.mozilla.org/api/v5/addons/addon/openmodheader@rajin.me/versions/v0.2.0/" | jq -r .file.url
+  curl -L -o store.xpi "<that url>"
+  ```
+
+Unpack both and compare. A `.crx` is a zip with a header in front; `unzip`
+reads it and warns about "extra bytes", which is expected.
+
+```sh
+mkdir rel store
+unzip -q openmodheader-chrome-0.2.0.zip -d rel
+unzip -q store.crx -d store            # or store.xpi
+diff -r rel store
+```
+
+Differences that the stores add, and that you can ignore:
+
+- Chrome: the `_metadata/` folder (`verified_contents.json`, signed hashes of
+  the files), and an `update_url` key in `manifest.json`.
+- Firefox: the `META-INF/` folder (`manifest.mf`, `mozilla.sf`,
+  `mozilla.rsa`, `cose.manifest`, `cose.sig`: Mozilla's signature).
+
+Any other difference means the store package is not the release build.
+Please report it (see `SECURITY.md`).
+
+### Build info in the popup
+
+The popup footer shows the version and the short commit of the build
+(`v0.2.0 · a1b2c3d`), or `local build` for a build made outside GitHub
+Actions. Hover it to see the tag, full commit, and build time. This text
+comes from `build-info.js` in the package. It is what the package **claims**
+about itself, not a proof: anyone who builds the extension can write any
+value there. Use the steps above to check a package.
 
 ## Design notes
 
@@ -165,11 +273,14 @@ node --test tests/*.test.js
   Chrome and Firefox have different lists, and an unknown type makes the update
   fail, so `rules.js` has one list per browser.
 
-## No auto-update by design
+## Updates
 
-The manifests have no `update_url`. You load the directory yourself, so the
-code changes only when you change it. To update, pull the new code, read the
-diff, and reload the extension.
+The manifests have no `update_url`.
+
+- Store installs update through the store, like any store extension. Each
+  version is a tagged GitHub release that you can check with the steps above.
+- A build that you load from `dist/` does not update. The code changes only
+  when you pull, read the diff, build again, and reload the extension.
 
 ## Limitations
 

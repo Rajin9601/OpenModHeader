@@ -2,6 +2,15 @@
   "name": "openmodheader",
   "private": true,
   "type": "module",
-  "description": "Only for `npm test` / node --test. No dependencies.",
-  "scripts": { "test": "node --test tests/*.test.js" }
+  "description": "Dev tooling only (tests, build, lint, AMO signing). The extension itself has no dependencies.",
+  "license": "MIT",
+  "scripts": {
+    "test": "node --test tests/*.test.js",
+    "build": "scripts/build.sh all",
+    "package": "scripts/package.sh all",
+    "lint:firefox": "scripts/build.sh firefox && web-ext lint --no-config-discovery --source-dir dist/firefox"
+  },
+  "devDependencies": {
+    "web-ext": "10.8.0"
+  }
 }

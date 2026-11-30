@@ -1,0 +1,76 @@
+name: CI
+
+# Runs for pull requests (also from forks) and for pushes to main.
+# No secrets, no write permissions. Never use pull_request_target here.
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - run: npm test
+
+  build:
+    name: Build, package, lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: Check manifest versions
+        run: scripts/check-version.sh
+      - name: Audit src for network APIs and dynamic code
+        run: |
+          if grep -rnE "fetch\(|XMLHttpRequest|WebSocket|sendBeacon|EventSource|importScripts|https?://|eval\(|new Function|innerHTML|webRequest" src; then
+            echo "::error::forbidden API or URL found in src/"
+            exit 1
+          fi
+      - name: Package both targets (twice, must be byte-identical)
+        run: |
+          scripts/package.sh all
+          cp dist/SHA256SUMS "$RUNNER_TEMP/SHA256SUMS.first"
+          scripts/package.sh all
+          diff "$RUNNER_TEMP/SHA256SUMS.first" dist/SHA256SUMS
+      - name: Install dev tools (no install scripts)
+        run: npm ci --ignore-scripts
+      - name: web-ext lint (Firefox)
+        run: npx --no-install web-ext lint --no-config-discovery --source-dir dist/firefox --warnings-as-errors
+
+  zizmor:
+    name: zizmor (GitHub Actions security lint)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
+        with:
+          version: 1.33.1
+          persona: regular
+          advanced-security: false
+          annotations: true
