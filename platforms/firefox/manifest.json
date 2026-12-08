@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "OpenModHeader",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Set or remove request headers with declarativeNetRequest. No network code, no tracking.",
   "permissions": [
     "declarativeNetRequestWithHostAccess",

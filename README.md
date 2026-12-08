@@ -23,8 +23,8 @@ How it is safe:
 
 ## Install from a store
 
-- Chrome Web Store: _link added after the first review_
-- Firefox (addons.mozilla.org): _link added after the first review_
+- Chrome Web Store: <https://chromewebstore.google.com/detail/ncaiifmbmadogfonefciooccmemeokfn>
+- Firefox (addons.mozilla.org): <https://addons.mozilla.org/firefox/addon/openmodheader1/>
 
 ## Files
 
